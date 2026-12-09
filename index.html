@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>JVE Teste</title>
+    <style>
+        body { font-family: sans-serif; text-align: center; background: #222; color: white; }
+        #tabuleiro { display: grid; grid-template-columns: repeat(6, 50px); gap: 5px; justify-content: center; margin: 20px; }
+        .casa { width: 50px; height: 50px; background: #444; display: flex; align-items: center; justify-content: center; font-size: 24px; cursor: pointer; font-weight: bold; }
+        .casa:hover { background: #555; }
+        .X { color: #ff6b6b; }
+        .O { color: #4ecdc4; }
+        .congelada { background: #222; border: 1px solid #333; cursor: not-allowed; color: #777; }
+        #status { font-size: 20px; margin-top: 20px; }
+    </style>
+</head>
+<body>
+    <h1>JVE Multiplayer</h1>
+    <div id="status">Conectando ao servidor...</div>
+    <div id="tabuleiro"></div>
+
+    <script>
+        // COLOQUE A SUA URL DO RENDER AQUI
+        const URL_SERVIDOR = 'wss://jve-multiplayer.onrender.com'; 
+        
+        let meuJogador = null;
+        let estadoAtual = null;
+        let ws;
+
+        const tabuleiroDiv = document.getElementById('tabuleiro');
+        const statusDiv = document.getElementById('status');
+
+        function conectar() {
+            ws = new WebSocket(URL_SERVIDOR);
+
+            ws.onopen = () => {
+                statusDiv.innerText = "Conectado! Acordando o servidor...";
+                // Pede para entrar na sala
+                ws.send(JSON.stringify({sala: "teste", N: 6}));
+            };
+
+            ws.onmessage = (event) => {
+                const msg = JSON.parse(event.data);
+                
+                if (msg.type === "init") {
+                    meuJogador = msg.jogador;
+                    atualizarEstado(msg.estado);
+                    statusDiv.innerText = `Você é o jogador ${meuJogador}`;
+                } 
+                else if (msg.type === "estado") {
+                    atualizarEstado(msg.estado);
+                } 
+                else if (msg.type === "escolher_congelamento") {
+                    // Se o servidor pedir para escolher a sequência
+                    let escolha = prompt(`Você formou ${msg.opcoes.length} sequências! Digite 1 para congelar a primeira, 2 para a segunda, etc.`);
+                    let index = parseInt(escolha) - 1;
+                    if (index >= 0 && index < msg.opcoes.length) {
+                        ws.send(JSON.stringify({
+                            type: "escolher_congelamento",
+                            sequencia: msg.opcoes[index]
+                        }));
+                    }
+                }
+            };
+        }
+
+        function atualizarEstado(estado) {
+            estadoAtual = estado;
+            tabuleiroDiv.innerHTML = '';
+
+            // O tabuleiro do servidor vai de 0 a 35.
+            // A regra do seu jogo é esquerda->direita, baixo->cima.
+            // Para desenhar na tela, vamos inverter as linhas para ficar visualmente igual ao seu arquivo.
+            
+            for (let linha = 5; linha >= 0; linha--) {
+                for (let coluna = 0; coluna < 6; coluna++) {
+                    let index = coluna + (linha * 6);
+                    let conteudo = estado.tabuleiro[index];
+                    
+                    let div = document.createElement('div');
+                    div.className = 'casa';
+                    
+                    if (conteudo === 'X' || conteudo === 'O') {
+                        div.innerText = conteudo;
+                        div.classList.add(conteudo);
+                    } else if (estado.casas_congeladas.includes(index) || conteudo === '#') {
+                        div.classList.add('congelada');
+                        div.innerText = '#';
+                    } else {
+                        // Casa vazia, adiciona evento de clique
+                        div.onclick = () => jogar(index);
+                    }
+                    
+                    tabuleiroDiv.appendChild(div);
+                }
+            }
+            
+            statusDiv.innerText = `Vez do jogador: ${estado.jogador_atual === 1 ? 'X' : 'O'} | Pontos: X (${estado.pontuacao[0]}) - O (${estado.pontuacao[1]})`;
+            
+            if (estado.terminou) {
+                statusDiv.innerText = `Fim de jogo! Vencedor: ${estado.vencedor} | Pontos: X (${estado.pontuacao[0]}) - O (${estado.pontuacao[1]})`;
+            }
+        }
+
+        function jogar(index) {
+            if (!estadoAtual || estadoAtual.terminou) return;
+            
+            // Verifica se é a minha vez
+            let minhaVez = (meuJogador === "X" && estadoAtual.jogador_atual === 1) || 
+                           (meuJogador === "O" && estadoAtual.jogador_atual === -1);
+            
+            if (!minhaVez) {
+                alert("Não é a sua vez!");
+                return;
+            }
+
+            ws.send(JSON.stringify({type: "jogada", indice: index}));
+        }
+
+        conectar();
+    </script>
+</body>
+</html>
